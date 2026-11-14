@@ -1,4 +1,4 @@
-# Game Brief: Overgrow
+# Game Brief: Conway's Conquest
 
 ## In your words
 A rouge lite game, where each level try and take over more space than your opponent on a board. You start with a set of patterns, and each time you win a combat it will allow you to add a new pattern to your arsenal. There is a meter bar that fills as you expand your territory that allows you to set new patterns on spaces you have touched. Some patterns will have speical effects like fortifying (making spaces not able to be taken over) or double rate, where they resolve faster. Slay the spire is a big influence
@@ -13,6 +13,11 @@ A rouge lite game, where each level try and take over more space than your oppon
 8. Slice
 
 After play: This needs to be playable on mobile, did you account for that?
+After play: ok lets slow down the lifecycle a little bit. Lets also start with just the glider at first. Lets add a few more levels. Also the starting one should be a bit smaller
+After play: ive noticed the rival can place in spaces i own, fix that. Also the rest sights are missleading, it implies that you are regaining health. It should be more like a powerup center, where you can increase your base rate or you can increase your toughness
+After play: and i think you can slow it down even more
+After play: slow it down even more. I dont like the name. Rename it Conways Conquest
+After play: also once you have enough mana for a shape, it should auto select the first one in the list. You should be able to re-order them between rounds
 
 **Pitch:** A real-time roguelite where your arsenal is Game of Life patterns: drop them at the right moment to outgrow a rival colony, then climb a branching map adding a new pattern after every win.
 
@@ -51,11 +56,13 @@ The first fight is against a slow rival that barely expands. Real trouble comes 
 - [x] A two-colony Life board ticking in real time, with territory claimed by touch
 - [x] Toughness: the tougher side wins a contested cell, yours grows with each win
 - [x] A meter that fills as you expand and pays for pattern drops on touched spaces
-- [x] A starting arsenal of 4 patterns, 8 more to win, including Fortify and Double rate
-- [x] A branching map of 4 rows: fights, an elite, a rest, and a boss
+- [x] A starting arsenal of just the Glider, 11 more to win, including Fortify and Double rate
+- [x] A branching map of 7 rows: fights, elites, power-up stops, and a boss; the first levels on a smaller board
 - [x] 3 rival kinds plus the boss, each playing differently (turtle, raider, sprawler) *(guessed)*
 - [x] Pick one of three patterns after each win, always taking one
 - [x] Playable on a phone held sideways, by touch alone
+- [x] A pattern can only be set where every cell of it is on your own land, for you and the rival alike
+- [x] With nothing in hand, the first pattern in your list that the meter can pay for is picked for you; the list is re-ordered on the map
 - [x] The rival shows a marker where its next pattern will land, a beat before it does *(guessed)*
 
 ## Your systems
@@ -64,7 +71,7 @@ The first fight is against a slow rival that barely expands. Real trouble comes 
 - toughness that grows as you level · in the slice
 - special effects (fortify, double rate) · in the slice
 - branching map · in the slice
-- rests · thin stand-in *(guessed)*
+- power-up stops: raise your base rate or your toughness · in the slice
 - a deck you draw patterns from · later
 
 ## Keep

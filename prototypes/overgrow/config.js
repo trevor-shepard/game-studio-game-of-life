@@ -8,9 +8,11 @@ window.CONFIG = {
   volume: { value: 0.5, min: 0, max: 1, step: 0.05 },
 
   // ---- The board ----
-  tick_rate: { value: 5, min: 1, max: 15, step: 0.5 },        // generations a second; double-rate cells resolve twice as often
+  tick_rate: { value: 1.5, min: 1, max: 15, step: 0.5 },        // generations a second; double-rate cells resolve twice as often
   fight_time: { value: 75, min: 20, max: 240, step: 5 },      // seconds a fight lasts
   boss_time: { value: 100, min: 20, max: 300, step: 5 },      // seconds the boss fight lasts
+  board_small_rows: { value: 2, min: 0, max: 7, step: 1 },     // map rows fought on the small board (56x26 spaces)
+  board_medium_rows: { value: 2, min: 0, max: 7, step: 1 },    // rows after those on the medium board (70x33); the rest are large (80x38)
   home_radius: { value: 5, min: 2, max: 10, step: 1 },        // cells of land each side starts with around its home
   end_banner_time: { value: 3, min: 1, max: 8, step: 0.5 },   // seconds the result of a fight stays up
 
@@ -24,7 +26,8 @@ window.CONFIG = {
   // ---- Toughness: the tougher side wins a contested birth ----
   player_tough_start: { value: 1, min: 0, max: 5, step: 0.5 },
   tough_per_win: { value: 1, min: 0, max: 3, step: 0.5 },     // toughness gained with each won fight
-  rest_tough: { value: 1, min: 0, max: 3, step: 0.5 },        // toughness gained at a rest
+  rest_tough: { value: 1, min: 0, max: 3, step: 0.5 },        // toughness gained at a power-up stop, when picked
+  power_rate: { value: 0.25, min: 0.05, max: 1, step: 0.05 },  // meter rate gained at a power-up stop, when picked (1 is the starting rate)
   rival_tough_base: { value: 0, min: 0, max: 5, step: 0.5 },
   rival_tough_per_row: { value: 1, min: 0, max: 3, step: 0.5 }, // rival toughness added each row up the map
   elite_tough: { value: 2, min: 0, max: 5, step: 0.5 },       // more for an elite
@@ -32,7 +35,7 @@ window.CONFIG = {
 
   // ---- The rival ----
   rival_rate_base: { value: 0.55, min: 0.1, max: 2, step: 0.05 },   // rival meter gain against yours, first row
-  rival_rate_per_row: { value: 0.15, min: 0, max: 1, step: 0.05 },  // added each row up the map
+  rival_rate_per_row: { value: 0.1, min: 0, max: 1, step: 0.05 },  // added each row up the map
   elite_rate: { value: 0.15, min: 0, max: 1, step: 0.05 },
   boss_rate: { value: 0.2, min: 0, max: 1, step: 0.05 },
   telegraph_time: { value: 1.5, min: 0.3, max: 5, step: 0.1 },      // seconds the rival's marker shows before its pattern lands
