@@ -1,0 +1,6 @@
+pixel	whole-number-scaled 640x360 canvas, drawn pixel cells, sprites and a 3x5 pixel font	evidence/play.png
+Slay the spire	a branching map of fights, elites, a rest and a boss, with a pick of three after each win	evidence/map.png
+the branching map	four rows of nodes joined by branching paths, the next nodes lit	evidence/map.png
+fortifying	the Fortify pattern locks your land around the drop so the rival cannot be born there (index.html:222)	evidence/figures.png
+it matters when	the board ticks in real time and the rival marks its next drop a beat ahead (index.html:599)	evidence/play.png
+deckbuilder on a	an arsenal bar of patterns grown by one pick after each win, on a living Life board	evidence/play.png

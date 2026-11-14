@@ -1,0 +1,43 @@
+time	2026-11-14 14:07:03
+keep	lines	0	pinned	0
+briefword	fortifying	shown	evidence/figures.png
+briefword	the branching map	shown	evidence/map.png
+briefword	it matters when	shown	evidence/play.png
+briefword	deckbuilder on a	shown	evidence/play.png
+checklist	L1	unlisted	-	Look: pixel art, with the art style deferred. Dark board, your colony in one bright colour and the rival in a contrasting one, claimed territory as a dim tint of the owner's colour, fortified cells with a bright pixel border, double-rate cells flickering. Chunky pixel UI font. Every figure drawn, no emoji, no plain circles. *(palette guessed)*	
+checklist	L2	unlisted	-	References: Slay the Spire (the branching map, the reward pick, the run's shape); Conway's Game of Life (the rules of the board).	
+checklist	L3	unlisted	-	View: 2D · Camera: static, the board filling the window, arsenal bar and meter along the bottom.	
+checklist	F1	unlisted	-	A two-colony Life board ticking in real time, with territory claimed by touch	
+checklist	F2	unlisted	-	Toughness: the tougher side wins a contested cell, yours grows with each win	
+checklist	F3	unlisted	-	A meter that fills as you expand and pays for pattern drops on touched spaces	
+checklist	F4	unlisted	-	A starting arsenal of 4 patterns, 8 more to win, including Fortify and Double rate	
+checklist	F5	unlisted	-	A branching map of 4 rows: fights, an elite, a rest, and a boss	
+checklist	F6	unlisted	-	3 rival kinds plus the boss, each playing differently (turtle, raider, sprawler) *(guessed)*	
+checklist	F7	unlisted	-	Pick one of three patterns after each win, always taking one	
+checklist	F8	unlisted	-	The rival shows a marker where its next pattern will land, a beat before it does *(guessed)*	
+checklist	S1	unlisted	-	patterns as an arsenal · in the slice	
+checklist	S2	unlisted	-	territory meter · in the slice	
+checklist	S3	unlisted	-	toughness that grows as you level · in the slice	
+checklist	S4	unlisted	-	special effects (fortify, double rate) · in the slice	
+checklist	S5	unlisted	-	branching map · in the slice	
+checklist	S6	unlisted	-	rests · thin stand-in *(guessed)*	
+checklist	M1	unlisted	-	The map opens with your first fight lit; you click it.	
+checklist	M2	unlisted	-	A board appears with your small colony bottom-left and the rival's top-right, already ticking.	
+checklist	M3	unlisted	-	Your meter fills as your cells touch new spaces.	
+checklist	M4	unlisted	-	A pattern in your bar lights up when you can afford it; you click it, the legal spaces glow, and you drop a glider aimed at the rival.	
+checklist	M5	unlisted	-	It crawls across, hits their edge, and because your toughness is a point higher, your cells win the contested births and their border turns your colour.	
+checklist	M6	unlisted	-	The meter jumps from the new territory, and you can afford the next drop.	
+checklist	C1	unlisted	-	The first fight is against a slow rival that barely expands.	
+checklist	C2	unlisted	-	Real trouble comes at fight three, an elite that drops gliders at your territory and out-toughs your starter patterns unless you time drops into its gaps.	
+checklist	C3	unlisted	-	A lost fight ends the run and a new run is a new map *(provisional)*.	
+checklist	C4	unlisted	-	Rival toughness rises each row of the map; yours rises with each win.	
+browser	HeadlessChrome/157.0.0.0
+scene	play	0	title
+scene	play	1	map
+scene	play	5	play
+measure	step-time	play	0.015	0.700	734
+lane	play	stop	12.2	100
+uncaught	play	0
+screen	play	drawn
+shot	play	prototypes/overgrow/evidence/play.png
+responds	changed	128

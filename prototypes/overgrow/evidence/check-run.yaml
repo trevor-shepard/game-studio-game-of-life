@@ -1,0 +1,153 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/157.0.0.0"
+time: "2026-11-14 14:07:03"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/play-late.png"
+    item: "Look: pixel art, with the art style deferred. Dark board, your colony in one bright colour and the rival in a contrasting one, claimed territory as a dim tint of the owner's colour, fortified cells with a bright pixel border, double-rate cells flickering. Chunky pixel UI font. Every figure drawn, no emoji, no plain circles. *(palette guessed)*"
+  - id: L2
+    result: pass
+    evidence: "evidence/map.png"
+    item: "References: Slay the Spire (the branching map, the reward pick, the run's shape); Conway's Game of Life (the rules of the board)."
+  - id: L3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "View: 2D · Camera: static, the board filling the window, arsenal bar and meter along the bottom."
+  - id: F1
+    result: pass
+    evidence: "evidence/play-late.png"
+    item: "A two-colony Life board ticking in real time, with territory claimed by touch"
+  - id: F2
+    result: pass
+    evidence: "index.html:262"
+    item: "Toughness: the tougher side wins a contested cell, yours grows with each win"
+  - id: F3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "A meter that fills as you expand and pays for pattern drops on touched spaces"
+  - id: F4
+    result: pass
+    evidence: "evidence/figures.png"
+    item: "A starting arsenal of 4 patterns, 8 more to win, including Fortify and Double rate"
+  - id: F5
+    result: pass
+    evidence: "evidence/map.png"
+    item: "A branching map of 4 rows: fights, an elite, a rest, and a boss"
+  - id: F6
+    result: pass
+    evidence: "evidence/figures.png"
+    item: "3 rival kinds plus the boss, each playing differently (turtle, raider, sprawler) *(guessed)*"
+  - id: F7
+    result: pass
+    evidence: "index.html:621"
+    item: "Pick one of three patterns after each win, always taking one"
+  - id: F8
+    result: pass
+    evidence: "index.html:432"
+    item: "The rival shows a marker where its next pattern will land, a beat before it does *(guessed)*"
+  - id: S1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "patterns as an arsenal · in the slice"
+  - id: S2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "territory meter · in the slice"
+  - id: S3
+    result: pass
+    evidence: "index.html:394"
+    item: "toughness that grows as you level · in the slice"
+  - id: S4
+    result: pass
+    evidence: "evidence/play-late.png"
+    item: "special effects (fortify, double rate) · in the slice"
+  - id: S5
+    result: pass
+    evidence: "evidence/map.png"
+    item: "branching map · in the slice"
+  - id: S6
+    result: pass
+    evidence: "index.html:647"
+    item: "rests · thin stand-in *(guessed)*"
+  - id: M1
+    result: pass
+    evidence: "evidence/map.png"
+    item: "The map opens with your first fight lit; you click it."
+  - id: M2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "A board appears with your small colony bottom-left and the rival's top-right, already ticking."
+  - id: M3
+    result: pass
+    evidence: "evidence/play.png"
+    item: "Your meter fills as your cells touch new spaces."
+  - id: M4
+    result: pass
+    evidence: "evidence/play.png"
+    item: "A pattern in your bar lights up when you can afford it; you click it, the legal spaces glow, and you drop a glider aimed at the rival."
+  - id: M5
+    result: not_run
+    mark: not assessed
+    why: "the rule is built, but no run flew a glider into the rival's edge"
+    evidence: "index.html:262"
+    item: "It crawls across, hits their edge, and because your toughness is a point higher, your cells win the contested births and their border turns your colour."
+  - id: M6
+    result: not_run
+    mark: not assessed
+    why: "taken land pays double meter in code; not seen in a run"
+    evidence: "index.html:214"
+    item: "The meter jumps from the new territory, and you can afford the next drop."
+  - id: C1
+    result: pass
+    evidence: "evidence/play-late.png"
+    item: "The first fight is against a slow rival that barely expands."
+  - id: C2
+    result: not_run
+    mark: not assessed
+    why: "row three is two elites, one a raider, at +2 toughness; whether timing beats it needs a person's play"
+    evidence: "index.html:307"
+    item: "Real trouble comes at fight three, an elite that drops gliders at your territory and out-toughs your starter patterns unless you time drops into its gaps."
+  - id: C3
+    result: pass
+    evidence: "index.html:655"
+    item: "A lost fight ends the run and a new run is a new map *(provisional)*."
+  - id: C4
+    result: pass
+    evidence: "index.html:307"
+    item: "Rival toughness rises each row of the map; yours rises with each win."
+measures:
+  - id: step-time
+    value: 0.700
+    unit: ms
+    by: browser
+    detail: "mean 0.015 ms, slowest 0.700 ms, 734 steps"

@@ -1,0 +1,1 @@
+Nearest game: Slay the Spire; this one differs in that fights are a live two-colony Game of Life board where patterns are dropped in real time for territory, with no cards, hand, energy, enemies with health or turns

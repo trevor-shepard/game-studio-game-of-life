@@ -1,0 +1,712 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: is timing pattern drops on a live, ticking Life board fun for a whole run? -->
+<!-- Date: 2026-11-14 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overgrow</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; cursor: crosshair; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script src="config.js"></script>
+<script>
+'use strict';
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds
+const W = 640, H = 360;         // logical size: a pixel look, scaled by whole numbers
+const PIXEL = true;
+const TITLE = 'Overgrow';
+const CONTROLS = ['MOUSE: PICK A PATTERN, CLICK YOUR LAND TO DROP IT',
+  'KEYS: 1-7 PICK, ARROWS AIM, SPACE DROPS', 'R OR RIGHT CLICK: ROTATE    P: PAUSE    M: MUTE'];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap';
+let seed, runs = 0;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+function fit() { // fills the window at any size, by whole numbers
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  canvas.style.imageRendering = 'pixelated';
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
+}
+addEventListener('resize', fit); fit();
+const COL = {
+  bg: '#090b11', tile: '#131722', you: '#3df2c0', youDim: '#12403f', youGlow: '#1c6a62', youMid: '#27a58f',
+  rival: '#ff4f8b', rivalDim: '#451634', rivalMid: '#b03468', rivalDark: '#7a1f47',
+  meter: '#ffd23f', white: '#f4f7ff', grey: '#8f98ad', dim: '#566078', panel: '#1a1f2e', red: '#ff5a4f',
+  fire: '#ff8a3d', wood: '#8a5a3a',
+};
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+function rect(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+function frame(x, y, w, h, c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
+
+// The pixel type: a 3x5 font drawn in code, always upper case. y is the top of the line.
+const GLYPHS = {
+  A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111',
+  F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', J: '001001001101010',
+  K: '101101110101101', L: '100100100100111', M: '1000111011101011000110001', N: '10011101101110011001', O: '010101101101010',
+  P: '110101110100100', Q: '010101101111011', R: '110101110101101', S: '011100010001110', T: '111010010010010',
+  U: '101101101101111', V: '101101101101010', W: '1000110001101011010101010', X: '101101010101101', Y: '101101010010010',
+  Z: '111001010100111', 0: '111101101101111', 1: '010110010010111', 2: '110001010100111', 3: '110001010001110',
+  4: '101101111001001', 5: '111100110001110', 6: '011100111101111', 7: '111001010010010', 8: '111101111101111',
+  9: '111101111001110', '.': '000000000000010', ',': '000000000010100', ':': '000010000010000',
+  '!': '010010010000010', '?': '110001010000010', '-': '000000111000000', '+': '000010111010000',
+  '/': '001001010100100', "'": '010010000000000', '(': '001010010010001', ')': '100010010010100',
+  '>': '100010001010100', '<': '001010100010001', '=': '000111000111000',
+};
+function textW(s, sc) { let w = 0; for (const ch of String(s).toUpperCase()) w += ((GLYPHS[ch] ? GLYPHS[ch].length / 5 : 3) + 1) * sc; return w - sc; }
+function text(s, x, y, sc, c, align = 'center') {
+  s = String(s).toUpperCase();
+  let x0 = align === 'center' ? Math.round(x - textW(s, sc) / 2) : align === 'right' ? x - textW(s, sc) : x;
+  ctx.fillStyle = c;
+  for (const ch of s) {
+    const g = GLYPHS[ch], gw = g ? g.length / 5 : 3;
+    if (g) for (let r = 0; r < 5; r++) for (let q = 0; q < gw; q++) if (g[r * gw + q] === '1') ctx.fillRect(x0 + q * sc, y + r * sc, sc, sc);
+    x0 += (gw + 1) * sc;
+  }
+}
+function sprite(rows, x, y, sc, pal) {
+  for (let r = 0; r < rows.length; r++) for (let q = 0; q < rows[r].length; q++) {
+    const c = pal[rows[r][q]]; if (c) { ctx.fillStyle = c; ctx.fillRect(x + q * sc, y + r * sc, sc, sc); }
+  }
+}
+
+// ---- Input -------------------------------------------------------------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+const mouse = { x: -1, y: -1, moved: false }, clicks = []; let rclicks = 0;
+function toLogical(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; mouse.moved = true; });
+addEventListener('pointerdown', e => {
+  startAudio(); const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; mouse.moved = true;
+  if (e.button === 2) rclicks++; else if (e.button === 0) clicks.push(p);
+});
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('blur', () => down.clear());
+const confirmKey = () => pressed('Enter') || pressed('Space') || pressed('NumpadEnter');
+
+// ---- Audio: started on first input, mute on M --------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.3, delay = 0) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime + delay, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+
+// ---- Patterns: the arsenal ---------------------------------------------------------------
+const GLIDER = ['.#.', '..#', '###'], RPENT = ['.##', '##.', '.#.'];
+const SWARM = (() => { const g = Array.from({ length: 9 }, () => Array(9).fill('.'));
+  for (const [ox, oy] of [[0, 0], [6, 0], [0, 6]]) GLIDER.forEach((r, y) => [...r].forEach((c, x) => { if (c === '#') g[oy + y][ox + x] = '#'; }));
+  return g.map(r => r.join('')); })();
+const PATTERNS = {
+  glider:  { name: 'GLIDER',  rows: GLIDER, ship: true, desc: 'FLIES DIAGONAL' },
+  sprout:  { name: 'SPROUT',  rows: RPENT, desc: 'GROWS WILD' },
+  line:    { name: 'LINE',    rows: ['#######'], desc: 'CHEAP SPREAD' },
+  bulwark: { name: 'BULWARK', rows: ['##.##', '##.##'], desc: 'HOLDS GROUND' },
+  fortify: { name: 'FORTIFY', rows: ['##', '##'], fortify: true, desc: 'LOCKS YOUR LAND' },
+  dart:    { name: 'DART',    rows: GLIDER, ship: true, fast: true, desc: '2X SPEED GLIDER' },
+  cruiser: { name: 'CRUISER', rows: ['.#..#', '#....', '#...#', '####.'], ship: true, desc: 'FLIES STRAIGHT' },
+  acorn:   { name: 'ACORN',   rows: ['.#.....', '...#...', '##..###'], desc: 'HUGE SLOW BLOOM' },
+  surge:   { name: 'SURGE',   rows: RPENT, fast: true, desc: '2X SPEED SPROUT' },
+  thorn:   { name: 'THORN',   rows: ['###', '#.#', '#.#'], desc: 'BURSTS OUTWARD' },
+  iron:    { name: 'IRON',    rows: ['.##.', '#..#', '#..#', '.##.'], desc: 'TOUGHEST BLOCK' },
+  swarm:   { name: 'SWARM',   rows: SWARM, ship: true, desc: 'THREE GLIDERS' },
+};
+const STARTERS = ['glider', 'sprout', 'line', 'bulwark'];
+const REWARDS = ['fortify', 'dart', 'cruiser', 'acorn', 'surge', 'thorn', 'iron', 'swarm'];
+const cost = id => tune['cost_' + id], ptough = id => tune['tough_' + id];
+function lifeGen(cells) { // plain Life on a loose set, only to learn which way a ship flies
+  const m = new Map(), live = new Set(cells.map(c => c[0] + ',' + c[1]));
+  for (const [x, y] of cells) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) {
+    const k = (x + dx) + ',' + (y + dy); m.set(k, (m.get(k) || 0) + 1);
+  }
+  const out = [];
+  for (const [k, n] of m) if (n === 3 || (n === 2 && live.has(k))) out.push(k.split(',').map(Number));
+  return out;
+}
+for (const id in PATTERNS) { // each pattern's cells at four rotations, centred, and a ship's heading
+  const p = PATTERNS[id]; p.id = id;
+  let cells = [], w = p.rows[0].length, h = p.rows.length;
+  p.rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === '#') cells.push([x, y]); }));
+  let dir = null;
+  if (p.ship) {
+    let g = cells; for (let i = 0; i < 4; i++) g = lifeGen(g);
+    const cen = a => [a.reduce((s, c) => s + c[0], 0) / a.length, a.reduce((s, c) => s + c[1], 0) / a.length];
+    const a = cen(cells), b = cen(g); dir = [Math.sign(Math.round((b[0] - a[0]) * 2)), Math.sign(Math.round((b[1] - a[1]) * 2))];
+  }
+  p.rots = []; p.dirs = []; p.size = Math.max(w, h);
+  for (let r = 0; r < 4; r++) {
+    const ox = w >> 1, oy = h >> 1;
+    p.rots.push(cells.map(([x, y]) => [x - ox, y - oy])); p.dirs.push(dir);
+    cells = cells.map(([x, y]) => [h - 1 - y, x]); [w, h] = [h, w];
+    if (dir) dir = [-dir[1], dir[0]];
+  }
+}
+function rotFor(p, dx, dy) { // the rotation that flies a ship toward (dx, dy)
+  let best = 0, bs = -9;
+  for (let r = 0; r < 4; r++) { const d = p.dirs[r]; const s = d[0] * dx + d[1] * dy - (d[0] && d[1] ? 0 : 0.1); if (s > bs) { bs = s; best = r; } }
+  return best;
+}
+
+// ---- Rivals: the figures ---------------------------------------------------------------
+const SPR = {
+  turtle: ['............', '............', '...#####....', '..##o#o##...', '.##o###o##..', '.#o##o##o###', '.#########w#', '.###########', '..########..', '..oo....oo..', '..oo....oo..', '............'],
+  sprawler: ['#....##....#', '.#...##...#.', '..#.####.#..', '...######...', '..##w##w##..', '############', '############', '..########..', '...######...', '..#.####.#..', '.#...##...#.', '#....##....#'],
+  raider: ['.....##.....', '....####....', '....####....', '...##ww##...', '...######...', '..########..', '.###.##.###.', '###..##..###', '##...##...##', '#....##....#', '....#..#....', '...#....#...'],
+  boss: ['#..#.##.#..#', '#..######..#', '############', '############', '##ww####ww##', '##ww####ww##', '############', '#####oo#####', '.##########.', '.#o#o##o#o#.', '.#.#.##.#.#.', '............'],
+  rest: ['............', '.....#......', '....##......', '....###.....', '...##w##....', '...#www#....', '..##www##...', '..#wwwww#...', '..##www##...', '.o.#####.o..', '..oooooooo..', '.oo......oo.'],
+  you: ['............', '..##...##...', '.####.####..', '.#########..', '..###w###...', '....###.....', '.....#......', '.....#......', '.....#..##..', '.....####...', '.....#......', '...#####....'],
+};
+const PAL_RIVAL = { '#': COL.rival, o: COL.rivalDark, w: COL.white }, PAL_BOSS = { '#': COL.fire, o: '#7a2a10', w: COL.white };
+const PAL_YOU = { '#': COL.you, o: COL.youMid, w: COL.white }, PAL_REST = { '#': COL.fire, o: COL.wood, w: COL.meter };
+const KINDS = {
+  turtle:   { name: 'TURTLE',    desc: ['SLOW. DIGS IN AND', 'LOCKS ITS LAND.'], pal: PAL_RIVAL, kit: ['bulwark', 'iron', 'line', 'bulwark', 'fortify'], seeds: ['bulwark'] },
+  sprawler: { name: 'SPRAWLER',  desc: ['SPREADS WIDE WITH', 'WILD GROWTH.'], pal: PAL_RIVAL, kit: ['sprout', 'line', 'thorn', 'sprout', 'acorn'], seeds: ['sprout'] },
+  raider:   { name: 'RAIDER',    desc: ['FLINGS GLIDERS AT', 'YOUR LAND.'], pal: PAL_RIVAL, kit: ['glider', 'glider', 'cruiser', 'line', 'swarm'], seeds: ['line'] },
+  boss:     { name: 'THE BLOOM', desc: ['SPREADS, RAIDS AND', 'LOCKS. ALL FAST.'], pal: PAL_BOSS, kit: ['sprout', 'dart', 'cruiser', 'fortify', 'thorn', 'swarm', 'surge', 'iron'], seeds: ['sprout', 'iron'] },
+};
+
+// ---- The board ---------------------------------------------------------------------------
+const GW = 80, GH = 38, CS = 7, BX = 40, BY = 24;
+const HOME = [null, { x: 9, y: GH - 10 }, { x: GW - 10, y: 9 }];
+const SLOT_X0 = 44, SLOT_W = 60, SLOT_P = 62, SLOT_Y = 306, SLOT_H = 52;
+const inb = (x, y) => x >= 0 && y >= 0 && x < GW && y < GH;
+
+function claim(f, i, w, silent) {
+  const p = f.terr[i]; if (p === w) return;
+  if (p) f.count[p]--; f.terr[i] = w; f.count[w]++;
+  if (!f.ever[w][i]) {
+    f.ever[w][i] = 1;
+    if (!silent) f.meter[w] = Math.min(tune.meter_max, f.meter[w] + tune.meter_per_cell * f.rate[w] * (p ? tune.meter_steal_mult : 1));
+  }
+}
+function place(f, w, id, cx, cy, rot, silent) {
+  const p = PATTERNS[id], t = ptough(id) + f.bonus[w];
+  for (const [dx, dy] of p.rots[rot]) {
+    const x = cx + dx, y = cy + dy; if (!inb(x, y)) continue;
+    const i = y * GW + x;
+    if (f.fort[i] && f.fort[i] !== w) continue;                 // fortified land cannot be taken over
+    if (f.own[i] && f.own[i] !== w && f.tough[i] > t) continue; // a tougher cell holds its space
+    f.own[i] = w; f.tough[i] = t; f.fast[i] = p.fast ? 1 : 0; claim(f, i, w, silent);
+  }
+  if (p.fortify) {
+    const r = tune.fort_radius;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const x = cx + dx, y = cy + dy; if (!inb(x, y)) continue;
+      const i = y * GW + x; if (f.terr[i] === w) { f.fort[i] = w; f.fortT[i] = tune.fort_time; }
+    }
+  }
+}
+// One resolve of the board. Two-colony Life: a cell lives on with 2 or 3 neighbours, a space with
+// exactly 3 is born to the side whose parents are tougher in total (a tie goes to the majority).
+// On the odd half-steps only double-rate cells resolve.
+function lifeStep(f, odd) {
+  const { own, tough, fast, nOwn, nTough, nFast } = f;
+  nOwn.set(own); nTough.set(tough); nFast.set(fast);
+  const births = [];
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = y * GW + x; let n1 = 0, n2 = 0, s1 = 0, s2 = 0, f1 = 0, f2 = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const yy = y + dy; if (yy < 0 || yy >= GH) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx; if (xx < 0 || xx >= GW || (!dx && !dy)) continue;
+        const j = yy * GW + xx, o = own[j];
+        if (o === 1) { n1++; s1 += tough[j]; f1 += fast[j]; } else if (o === 2) { n2++; s2 += tough[j]; f2 += fast[j]; }
+      }
+    }
+    const n = n1 + n2;
+    if (own[i]) {
+      if (odd && !fast[i]) continue;
+      if (n !== 2 && n !== 3) { nOwn[i] = 0; nFast[i] = 0; }
+    } else if (n === 3) {
+      if (odd && f1 + f2 < 3) continue;
+      const w = s1 > s2 ? 1 : s2 > s1 ? 2 : (n1 > n2 ? 1 : 2);
+      if (f.fort[i] && f.fort[i] !== w) continue;
+      const nw = w === 1 ? n1 : n2; if (!nw) continue;
+      nOwn[i] = w; nTough[i] = (w === 1 ? s1 : s2) / nw; nFast[i] = (w === 1 ? f1 : f2) * 2 > nw ? 1 : 0;
+      births.push(i);
+      if (n1 && n2 && f.sparks.length < 40) f.sparks.push({ i, w, t: 0.35 });
+    }
+  }
+  own.set(nOwn); tough.set(nTough); fast.set(nFast);
+  for (const i of births) claim(f, i, own[i]);
+}
+
+// ---- The run: a branching map ------------------------------------------------------------
+function makeMap() {
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const spec = [
+    [{ type: 'fight', kind: 'turtle' }, { type: 'fight', kind: 'turtle' }, { type: 'fight', kind: 'turtle' }],
+    shuffle([{ type: 'fight', kind: 'sprawler' }, { type: 'rest', kind: 'rest' }, { type: 'fight', kind: 'raider' }]),
+    shuffle([{ type: 'elite', kind: 'raider' }, { type: 'elite', kind: 'sprawler' }]),
+    [{ type: 'boss', kind: 'boss' }],
+  ];
+  const rows = spec.map((r, ri) => r.map((n, i) => ({ ...n, row: ri, i, x: 240 + Math.round((i - (r.length - 1) / 2) * 120), y: 296 - ri * 76, next: [], done: false })));
+  for (let r = 0; r < rows.length - 1; r++) {
+    const a = rows[r], b = rows[r + 1];
+    a.forEach((n, i) => {
+      const base = Math.round(i * (b.length - 1) / Math.max(1, a.length - 1));
+      const set = new Set([Math.min(b.length - 1, base)]);
+      const alt = base + (rng() < 0.5 ? 1 : -1); if (alt >= 0 && alt < b.length) set.add(alt);
+      n.next = [...set].sort();
+    });
+    b.forEach((n, j) => { if (!a.some(m => m.next.includes(j))) a[Math.min(a.length - 1, j)].next.push(j); }); // every node can be reached
+  }
+  return { rows };
+}
+function reset() {
+  seed = (Number(params.get('seed')) || CONFIG.seed) + runs * 7919; runs++;
+  // state.gained: what this run gained or learned, the high the ending shows.
+  state = { t: 0, score: 0, gained: '', mapSel: 0, fight: null, reward: null, rest: null, firstDrop: false,
+    run: { tough: tune.player_tough_start, arsenal: STARTERS.slice(), map: makeMap(), pos: null, wins: 0 } };
+}
+function avail() {
+  const run = state.run;
+  if (!run.pos) return run.map.rows[0];
+  const next = run.map.rows[run.pos.row + 1]; return next ? run.pos.next.map(j => next[j]) : [];
+}
+const rivalTough = n => tune.rival_tough_base + n.row * tune.rival_tough_per_row + (n.type === 'elite' ? tune.elite_tough : 0) + (n.type === 'boss' ? tune.boss_tough : 0);
+const rivalRate = n => tune.rival_rate_base + n.row * tune.rival_rate_per_row + (n.type === 'elite' ? tune.elite_rate : 0) + (n.type === 'boss' ? tune.boss_rate : 0);
+function newFight(node) {
+  const n = GW * GH, run = state.run;
+  const f = { node, kind: node.kind, own: new Uint8Array(n), tough: new Float32Array(n), fast: new Uint8Array(n),
+    nOwn: new Uint8Array(n), nTough: new Float32Array(n), nFast: new Uint8Array(n),
+    terr: new Uint8Array(n), fort: new Uint8Array(n), fortT: new Float32Array(n), ever: [null, new Uint8Array(n), new Uint8Array(n)],
+    count: [0, 0, 0], meter: [0, tune.meter_start, tune.meter_start], bonus: [0, run.tough, rivalTough(node)], rate: [0, 1, rivalRate(node)],
+    time: node.type === 'boss' ? tune.boss_time : tune.fight_time, acc: 0, sub: 0, sel: -1, rot: 3,
+    cur: { x: HOME[1].x + 2, y: HOME[1].y - 2 }, curT: 0, ai: { next: null, tele: null, gap: tune.ai_gap + 2 },
+    sparks: [], drops: 0, msg: '', msgT: 0, end: null };
+  const r = tune.home_radius;
+  for (const w of [1, 2]) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const x = HOME[w].x + dx, y = HOME[w].y + dy; if (inb(x, y)) claim(f, y * GW + x, w, true);
+  }
+  place(f, 1, 'line', HOME[1].x, HOME[1].y, 0, true);
+  KINDS[node.kind].seeds.forEach((id, k) => place(f, 2, id, HOME[2].x - k * 4, HOME[2].y + k * 3, 0, true));
+  return f;
+}
+function enterNode(node) {
+  state.run.pos = node;
+  if (node.type === 'rest') {
+    node.done = true; state.run.tough += tune.rest_tough; state.rest = { t: 0 }; scene = 'rest'; tone(392, 0.3, 'triangle'); tone(523, 0.4, 'triangle', 0.3, 0.15);
+  } else { state.fight = newFight(node); scene = 'play'; tone(330, 0.12); }
+  events.push({ type: 'node', kind: node.kind });
+}
+
+// ---- The rival: picks a pattern, shows where it will land, then drops it -------------------
+function aiTarget(f, id) {
+  const p = PATTERNS[id], mode = p.ship ? 'raid' : (p.fortify || id === 'iron' || id === 'bulwark') ? 'hold' : 'sprawl';
+  let best = null, bs = -1e9;
+  for (let tries = 0, found = 0; tries < 500 && found < 40; tries++) {
+    const x = Math.floor(rng() * GW), y = Math.floor(rng() * GH);
+    if (f.terr[y * GW + x] !== 2) continue; found++;
+    const dp = Math.abs(x - HOME[1].x) + Math.abs(y - HOME[1].y);
+    let mine = 0, yours = 0, open = 0;
+    for (let dy = -4; dy <= 4; dy += 4) for (let dx = -4; dx <= 4; dx += 4) {
+      if (!inb(x + dx, y + dy)) continue; const t = f.terr[(y + dy) * GW + x + dx];
+      if (t === 2) mine++; else if (t === 1) yours++; else open++;
+    }
+    let live = 0; // never onto its own living cells: a still life dropped on another wrecks both
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (inb(x + dx, y + dy) && f.own[(y + dy) * GW + x + dx] === 2) live++;
+    const s = -live * (mode === 'hold' ? 3 : 0.5) + (mode === 'raid' ? -dp + rng() * 8 : mode === 'sprawl' ? open + yours * 1.5 - dp * 0.03 + rng() * 3 : yours * 2 + mine + rng() * 3);
+    if (s > bs) { bs = s; best = { x, y }; }
+  }
+  if (!best) return null;
+  const dx = Math.sign(HOME[1].x - best.x) || -1, dy = Math.sign(HOME[1].y - best.y) || 1;
+  best.rot = p.ship ? rotFor(p, dx, dy) : Math.floor(rng() * 4);
+  return best;
+}
+function aiUpdate(f, dt) {
+  const ai = f.ai, kit = KINDS[f.kind].kit;
+  if (!ai.next) ai.next = kit[Math.floor(rng() * kit.length)];
+  if (ai.tele) {
+    ai.tele.t -= dt;
+    if (ai.tele.t <= 0) {
+      const t = ai.tele; ai.tele = null;
+      if (f.terr[t.y * GW + t.x] === 2 && f.meter[2] >= cost(t.id)) { f.meter[2] -= cost(t.id); place(f, 2, t.id, t.x, t.y, t.rot); tone(160, 0.15, 'sawtooth', 0.2); events.push({ type: 'rivaldrop', id: t.id }); }
+      ai.next = null; ai.gap = tune.ai_gap / f.rate[2];
+    }
+    return;
+  }
+  ai.gap -= dt; if (ai.gap > 0 || f.meter[2] < cost(ai.next)) return;
+  const t = aiTarget(f, ai.next);
+  if (t) { ai.tele = { id: ai.next, x: t.x, y: t.y, rot: t.rot, t: tune.telegraph_time, t0: tune.telegraph_time }; tone(620, 0.06, 'square', 0.12); }
+}
+
+// ---- Scenes ------------------------------------------------------------------------------
+let scene, state;
+const cellAt = (x, y) => { const cx = Math.floor((x - BX) / CS), cy = Math.floor((y - BY) / CS); return inb(cx, cy) && x >= BX && y >= BY ? { x: cx, y: cy } : null; };
+function slotAt(x, y) {
+  if (y < SLOT_Y || y >= SLOT_Y + SLOT_H || x < SLOT_X0) return -1;
+  const i = Math.floor((x - SLOT_X0) / SLOT_P);
+  return i < state.run.arsenal.length && (x - SLOT_X0) % SLOT_P < SLOT_W ? i : -1;
+}
+function say(f, m) { f.msg = m; f.msgT = 1.4; tone(110, 0.1, 'square', 0.2); }
+function tryDrop(f) {
+  if (f.sel < 0) return say(f, 'PICK A PATTERN FIRST: CLICK ONE OR PRESS 1-' + state.run.arsenal.length);
+  const id = state.run.arsenal[f.sel];
+  if (f.meter[1] < cost(id)) return say(f, 'NOT ENOUGH METER YET: SPREAD TO FILL IT');
+  if (f.terr[f.cur.y * GW + f.cur.x] !== 1) return say(f, 'DROP IT ON LAND YOU HAVE TOUCHED (THE GLOWING SPACES)');
+  f.meter[1] -= cost(id); place(f, 1, id, f.cur.x, f.cur.y, f.rot); f.drops++; state.firstDrop = true;
+  tone(520, 0.07); tone(780, 0.09, 'square', 0.25, 0.05); events.push({ type: 'drop', id });
+}
+function finishFight() {
+  const f = state.fight, run = state.run;
+  if (f.end.win) {
+    run.wins++; f.node.done = true; run.tough += tune.tough_per_win;
+    if (f.node.type === 'boss') { state.gained = 'YOU OUTGREW THE BLOOM'; scene = 'results'; return; }
+    const pool = REWARDS.filter(id => !run.arsenal.includes(id));
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    state.reward = { options: pool.slice(0, tune.reward_choices), sel: 0, t: 0 }; scene = 'reward';
+  } else { state.gained = 'OVERGROWN BY ' + (f.kind === 'boss' ? '' : 'THE ') + KINDS[f.kind].name; scene = 'over'; }
+}
+const fmtT = t => Number.isInteger(t) ? String(t) : t.toFixed(1);
+function drawPattern(id, cx, cy, cs, c, rot = 0) {
+  const p = PATTERNS[id]; ctx.fillStyle = c;
+  // rots are centred on (w>>1, h>>1): shift half a cell for even sizes so the picture sits centred
+  let minx = 9, maxx = -9, miny = 9, maxy = -9;
+  for (const [x, y] of p.rots[rot]) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); }
+  const ox = Math.round(cx - (minx + maxx + 1) * cs / 2), oy = Math.round(cy - (miny + maxy + 1) * cs / 2);
+  for (const [x, y] of p.rots[rot]) ctx.fillRect(ox + x * cs, oy + y * cs, cs - (cs > 2 ? 1 : 0), cs - (cs > 2 ? 1 : 0));
+}
+function drawLive(px, py, o, tough, fast, flick, boss) {
+  if (o === 1) {
+    rect(px, py, 6, 6, fast && flick ? COL.white : COL.you); rect(px, py + 5, 6, 1, COL.youMid); rect(px + 5, py, 1, 6, COL.youMid);
+    rect(px + 1, py + 1, 2, 1, COL.white);
+    if (tough >= 3) rect(px + 2, py + 2, 2, 2, COL.white);
+  } else {
+    const c = fast && flick ? COL.white : boss ? COL.fire : COL.rival;
+    rect(px + 1, py, 4, 6, c); rect(px, py + 1, 6, 4, c);
+    rect(px + 2, py + 2, 2, 2, tough >= 3 ? COL.white : boss ? '#7a2a10' : COL.rivalDark);
+  }
+}
+function drawBoard(f) {
+  rect(BX - 2, BY - 2, GW * CS + 3, GH * CS + 3, '#000');
+  const glow = f.sel >= 0 && !f.end && Math.floor(state.t * 4) % 2 === 0, flick = Math.floor(state.t * 12) % 2, boss = f.kind === 'boss';
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = y * GW + x, px = BX + x * CS, py = BY + y * CS, t = f.terr[i];
+    rect(px, py, 6, 6, t === 1 ? (glow ? COL.youGlow : COL.youDim) : t === 2 ? COL.rivalDim : COL.tile);
+    if (f.fort[i]) frame(px, py, 6, 6, f.fort[i] === 1 ? COL.you : COL.rival);
+    if (f.own[i]) drawLive(px, py, f.own[i], f.tough[i], f.fast[i], flick, boss);
+  }
+  for (const s of f.sparks) { const px = BX + (s.i % GW) * CS, py = BY + Math.floor(s.i / GW) * CS; rect(px + 2, py - 1, 2, 8, COL.white); rect(px - 1, py + 2, 8, 2, COL.white); }
+  const tl = f.ai.tele;
+  if (tl) { // the rival's marker: where its next pattern lands
+    const c = Math.floor(state.t * 10) % 2 ? COL.white : COL.rival;
+    for (const [dx, dy] of PATTERNS[tl.id].rots[tl.rot]) if (inb(tl.x + dx, tl.y + dy)) frame(BX + (tl.x + dx) * CS - 1, BY + (tl.y + dy) * CS - 1, 8, 8, c);
+    const cx = BX + tl.x * CS + 3, cy = BY + tl.y * CS + 3, r = Math.round(10 + 26 * tl.t / tl.t0);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { rect(cx + sx * r - 2, cy + sy * r, 5, 1, c); rect(cx + sx * r, cy + sy * r - 2, 1, 5, c); }
+  }
+  if (f.sel >= 0 && !f.end) { // the ghost of the pattern in hand
+    const id = state.run.arsenal[f.sel], p = PATTERNS[id];
+    const ok = f.terr[f.cur.y * GW + f.cur.x] === 1 && f.meter[1] >= cost(id), c = ok ? COL.white : COL.red;
+    for (const [dx, dy] of p.rots[f.rot]) if (inb(f.cur.x + dx, f.cur.y + dy)) { const px = BX + (f.cur.x + dx) * CS, py = BY + (f.cur.y + dy) * CS; frame(px - 1, py - 1, 8, 8, c); rect(px + 2, py + 2, 2, 2, c); }
+    const d = p.dirs[f.rot];
+    if (d) for (let k = 3; k <= 5; k++) rect(BX + (f.cur.x + d[0] * k) * CS + 2, BY + (f.cur.y + d[1] * k) * CS + 2, 2, 2, COL.meter);
+  } else if (!f.end) { const px = BX + f.cur.x * CS, py = BY + f.cur.y * CS; frame(px - 1, py - 1, 8, 8, COL.grey); }
+}
+function drawMeter(x, f, w, pal, spr, costs) {
+  sprite(spr, x - 12, 26, 2, pal); text('T' + fmtT(f.bonus[w]), x, 54, 2, COL.white);
+  const top = 68, hgt = 208, m = f.meter[w] / tune.meter_max;
+  rect(x - 8, top - 1, 16, hgt + 2, '#000'); frame(x - 8, top - 1, 16, hgt + 2, COL.dim);
+  const fh = Math.round(hgt * m); rect(x - 6, top + hgt - fh, 12, fh, COL.meter);
+  for (const c of costs) { const y = top + hgt - Math.round(hgt * c / tune.meter_max); rect(x - 8, y, 4, 1, COL.white); rect(x + 4, y, 4, 1, COL.white); }
+  text(Math.floor(f.meter[w]), x, 280, 2, COL.meter);
+}
+function hintFor(f) {
+  if (f.msgT > 0) return [f.msg, COL.red];
+  const ars = state.run.arsenal, can = ars.some(id => f.meter[1] >= cost(id));
+  if (!state.firstDrop) {
+    if (f.sel >= 0) return can ? ['NOW CLICK YOUR GLOWING LAND TO DROP IT. R ROTATES. AIM AT THE RIVAL!', COL.white] : ['SPREADING FILLS THE METER. WAIT FOR IT...', COL.grey];
+    return can ? ['A PATTERN IS READY: CLICK IT BELOW, OR PRESS 1-' + ars.length, COL.meter] : ['YOUR COLONY SPREADS. EVERY NEW SPACE IT TOUCHES FILLS THE METER.', COL.grey];
+  }
+  if (f.ai.tele) return ['RIVAL DROP INCOMING: ' + PATTERNS[f.ai.tele.id].name, COL.rival];
+  return ['HOLD MORE LAND THAN THE RIVAL WHEN THE CLOCK HITS 0:00', COL.grey];
+}
+function drawPlay() {
+  const f = state.fight, run = state.run, kind = KINDS[f.kind];
+  clear(COL.bg); if (!f) return;
+  // the top: land held by each side, and the clock
+  const tot = GW * GH, bw = GW * CS - 1;
+  text('YOU ' + f.count[1], BX, 3, 2, COL.you, 'left'); text(kind.name + ' ' + f.count[2], BX + bw, 3, 2, f.kind === 'boss' ? COL.fire : COL.rival, 'right');
+  const s = Math.ceil(f.time); text(Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'), W / 2, 3, 2, f.time < 10 && Math.floor(state.t * 4) % 2 ? COL.red : COL.white);
+  rect(BX, 16, bw, 5, COL.tile); rect(BX, 16, Math.round(bw * f.count[1] / tot), 5, COL.you);
+  const rw = Math.round(bw * f.count[2] / tot); rect(BX + bw - rw, 16, rw, 5, f.kind === 'boss' ? COL.fire : COL.rival); rect(BX + (bw >> 1), 15, 1, 7, COL.white);
+  drawBoard(f);
+  drawMeter(20, f, 1, PAL_YOU, SPR.you, run.arsenal.map(cost));
+  drawMeter(620, f, 2, kind.pal, SPR[f.kind], f.ai.next ? [cost(f.ai.next)] : []);
+  const [hm, hc] = hintFor(f); text(hm, W / 2, 293, 2, hc);
+  // the arsenal
+  const hov = slotAt(mouse.x, mouse.y);
+  run.arsenal.forEach((id, i) => {
+    const x = SLOT_X0 + i * SLOT_P, can = f.meter[1] >= cost(id), sel = f.sel === i, y = SLOT_Y - (sel ? 2 : 0);
+    rect(x, y, SLOT_W, SLOT_H, sel ? '#2a3350' : COL.panel); frame(x, y, SLOT_W, SLOT_H, sel ? COL.meter : can ? COL.you : COL.dim);
+    if (sel) frame(x + 1, y + 1, SLOT_W - 2, SLOT_H - 2, COL.meter);
+    text(i + 1, x + 4, y + 3, 2, can ? COL.white : COL.dim, 'left'); text(cost(id), x + SLOT_W - 4, y + 3, 2, can ? COL.meter : COL.dim, 'right');
+    drawPattern(id, x + SLOT_W / 2, y + 26, PATTERNS[id].size > 7 ? 2 : 3, can ? (PATTERNS[id].fast && Math.floor(state.t * 12) % 2 ? COL.white : COL.you) : COL.dim);
+    text(PATTERNS[id].name, x + SLOT_W / 2, y + 40, 2, can ? COL.white : COL.dim);
+  });
+  const show = hov >= 0 ? hov : f.sel, ix = 484;
+  if (show >= 0) {
+    const id = run.arsenal[show], p = PATTERNS[id];
+    text(p.name, ix, 308, 2, COL.white, 'left'); text('COST ' + cost(id) + ' TGH ' + fmtT(ptough(id) + run.tough), ix, 321, 2, COL.meter, 'left');
+    text(p.desc, ix, 334, 2, COL.you, 'left'); text('R: ROTATE', ix, 347, 2, COL.grey, 'left');
+  } else {
+    text('TOUGHNESS ' + fmtT(run.tough), ix, 308, 2, COL.white, 'left'); text('TOUGHER SIDE', ix, 321, 2, COL.grey, 'left');
+    text('WINS CONTESTED', ix, 334, 2, COL.grey, 'left'); text('SPACES', ix, 347, 2, COL.grey, 'left');
+  }
+  if (f.end) {
+    rect(170, 110, 300, 96, '#000'); frame(170, 110, 300, 96, f.end.win ? COL.you : COL.rival);
+    text(f.end.win ? 'YOU HOLD MORE LAND!' : 'THE RIVAL HOLDS MORE', W / 2, 122, 3, f.end.win ? COL.you : COL.rival);
+    text('YOU ' + f.count[1] + '   -   ' + f.count[2] + ' ' + kind.name, W / 2, 152, 2, COL.white);
+    text(f.end.win ? 'TOUGHNESS +' + fmtT(tune.tough_per_win) : 'THE RUN ENDS HERE', W / 2, 170, 2, COL.meter);
+    text('ENTER OR CLICK', W / 2, 188, 2, COL.grey);
+  }
+}
+function dotted(x0, y0, x1, y1, c) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / 4 | 0; for (let k = 0; k <= n; k++) rect(Math.round(x0 + (x1 - x0) * k / n), Math.round(y0 + (y1 - y0) * k / n), 2, 2, c); }
+function shade() { ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, 0, W, H); }
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() {
+      clear(COL.bg);
+      [['you', 'YOU', PAL_YOU], ['turtle', 'TURTLE', PAL_RIVAL], ['sprawler', 'SPRAWLER', PAL_RIVAL], ['raider', 'RAIDER', PAL_RIVAL], ['boss', 'THE BLOOM', PAL_BOSS]]
+        .forEach(([k, n, pal], i) => { sprite(SPR[k], 56 + i * 120, 14, 4, pal); text(n, 80 + i * 120, 70, 2, COL.white); });
+      Object.keys(PATTERNS).forEach((id, i) => {
+        const x = 70 + (i % 6) * 100, y = 140 + Math.floor(i / 6) * 115;
+        drawPattern(id, x, y, PATTERNS[id].size > 7 ? 5 : 7, PATTERNS[id].fast ? COL.white : COL.you); text(PATTERNS[id].name, x, y + 38, 2, COL.white);
+      });
+    },
+  },
+  title: {
+    update(dt) { state.t += dt; if (confirmKey() || clicks.length) { reset(); scene = 'map'; tone(440, 0.1); } },
+    draw() {
+      clear(COL.bg);
+      for (let i = 0; i < 9; i++) drawPattern(i % 2 ? 'glider' : 'sprout', 60 + i * 66, 40 + (i * 37) % 30, 5, i % 2 ? COL.youDim : COL.rivalDim, i % 4);
+      text(TITLE, W / 2, 84, 10, COL.you); text('OUTGROW THE RIVAL COLONY', W / 2, 150, 3, COL.rival);
+      CONTROLS.forEach((c, i) => text(c, W / 2, 200 + i * 20, 2, COL.white));
+      text('MORE LAND THAN THE RIVAL WHEN THE CLOCK RUNS OUT WINS THE FIGHT', W / 2, 272, 2, COL.grey);
+      if (Math.floor(state.t * 2) % 2 === 0) text('ENTER OR CLICK TO START', W / 2, 316, 3, COL.meter);
+    },
+  },
+  map: {
+    update(dt) {
+      state.t += dt; const av = avail(); if (!av.length) return;
+      if (pressed('ArrowRight')) { state.mapSel = (state.mapSel + 1) % av.length; tone(660, 0.04); }
+      if (pressed('ArrowLeft')) { state.mapSel = (state.mapSel + av.length - 1) % av.length; tone(660, 0.04); }
+      state.mapSel = Math.min(state.mapSel, av.length - 1);
+      const over = av.findIndex(n => Math.abs(mouse.x - n.x) < 22 && Math.abs(mouse.y - n.y) < 22);
+      if (mouse.moved && over >= 0) state.mapSel = over;
+      mouse.moved = false;
+      if (confirmKey() || (clicks.length && over >= 0)) { const n = av[state.mapSel]; state.mapSel = 0; enterNode(n); }
+    },
+    draw() {
+      clear(COL.bg); const run = state.run, rows = run.map.rows, av = avail(), sel = av[state.mapSel];
+      text('CHOOSE YOUR PATH', 240, 8, 3, COL.white);
+      rows.forEach((row, r) => row.forEach(n => n.next.forEach(j => { const m = rows[r + 1][j]; dotted(n.x, n.y - 17, m.x, m.y + 30, run.pos === n ? COL.white : COL.dim); })));
+      rows.forEach(row => row.forEach(n => {
+        const isAv = av.includes(n), isSel = n === sel, here = run.pos === n;
+        ctx.globalAlpha = n.done && !here ? 0.35 : isAv || here ? 1 : 0.6;
+        rect(n.x - 15, n.y - 15, 30, 30, COL.panel);
+        frame(n.x - 15, n.y - 15, 30, 30, isSel ? COL.meter : isAv ? (Math.floor(state.t * 3) % 2 ? COL.white : COL.grey) : here ? COL.you : COL.dim);
+        if (n.type === 'elite') for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) rect(n.x + sx * 17 - 2, n.y + sy * 17 - 2, 4, 4, COL.meter);
+        sprite(SPR[n.kind], n.x - 12, n.y - 12, 2, n.type === 'rest' ? PAL_REST : KINDS[n.kind].pal);
+        text(n.type === 'rest' ? 'REST' : n.type === 'elite' ? 'ELITE' : KINDS[n.kind].name, n.x, n.y + 19, 2, isSel ? COL.meter : COL.grey);
+        if (isSel) { rect(n.x - 22, n.y - 2, 4, 4, COL.meter); rect(n.x + 18, n.y - 2, 4, 4, COL.meter); }
+        if (here) text('YOU', n.x, n.y - 24, 2, COL.you);
+        ctx.globalAlpha = 1;
+      }));
+      const px = 440; rect(px - 8, 34, 200, 300, COL.panel); frame(px - 8, 34, 200, 300, COL.dim);
+      text('YOUR COLONY', px, 42, 2, COL.you, 'left'); text('TOUGHNESS ' + fmtT(run.tough), px, 56, 2, COL.white, 'left');
+      text('PATTERNS', px, 74, 2, COL.grey, 'left');
+      run.arsenal.forEach((id, i) => { drawPattern(id, px + 8, 93 + i * 14, 2, COL.you); text(PATTERNS[id].name, px + 22, 88 + i * 14, 2, COL.white, 'left'); });
+      if (sel) {
+        const y = 196; rect(px - 4, y - 6, 192, 1, COL.dim);
+        if (sel.type === 'rest') { text('REST', px, y, 2, COL.fire, 'left'); text('TOUGHNESS +' + fmtT(tune.rest_tough) + ',', px, y + 14, 2, COL.white, 'left'); text('BUT NO NEW PATTERN.', px, y + 28, 2, COL.white, 'left'); }
+        else {
+          const k = KINDS[sel.kind]; text((sel.type === 'elite' ? 'ELITE ' : '') + k.name, px, y, 2, sel.type === 'boss' ? COL.fire : COL.rival, 'left');
+          k.desc.forEach((d, i) => text(d, px, y + 14 + i * 14, 2, COL.white, 'left'));
+          text('RIVAL TOUGHNESS ' + fmtT(rivalTough(sel)), px, y + 46, 2, COL.meter, 'left');
+          text(sel.type === 'boss' ? 'BEAT IT TO WIN THE RUN' : 'WIN: A NEW PATTERN', px, y + 60, 2, COL.grey, 'left');
+        }
+      }
+      text('ARROWS + ENTER,', px, 300, 2, COL.grey, 'left'); text('OR CLICK A LIT NODE', px, 314, 2, COL.grey, 'left');
+    },
+  },
+  play: {
+    update(dt) {
+      const f = state.fight; state.t += dt;
+      if (f.end) {
+        f.end.t -= dt;
+        if (f.end.t <= 0 || (f.end.t < tune.end_banner_time - 0.7 && (confirmKey() || clicks.length))) finishFight();
+        return;
+      }
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      // input: pick, aim, rotate, drop
+      const ars = state.run.arsenal;
+      for (let k = 0; k < ars.length; k++) if (pressed('Digit' + (k + 1)) || pressed('Numpad' + (k + 1))) { f.sel = f.sel === k ? -1 : k; tone(660, 0.04); }
+      if (pressed('KeyR')) { f.rot = (f.rot + 1) % 4; tone(500, 0.03); }
+      for (; rclicks > 0; rclicks--) { f.rot = (f.rot + 1) % 4; tone(500, 0.03); }
+      let mx = 0, my = 0; const any = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+      if (any.some(pressed)) { mx = (pressed('ArrowRight') ? 1 : 0) - (pressed('ArrowLeft') ? 1 : 0); my = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0); f.curT = 0.2; }
+      else if (any.some(c => down.has(c))) { f.curT -= dt; if (f.curT <= 0) { f.curT = tune.cursor_repeat; mx = (down.has('ArrowRight') ? 1 : 0) - (down.has('ArrowLeft') ? 1 : 0); my = (down.has('ArrowDown') ? 1 : 0) - (down.has('ArrowUp') ? 1 : 0); } }
+      f.cur.x = Math.max(0, Math.min(GW - 1, f.cur.x + mx)); f.cur.y = Math.max(0, Math.min(GH - 1, f.cur.y + my));
+      if (mouse.moved) { const c = cellAt(mouse.x, mouse.y); if (c) f.cur = c; mouse.moved = false; }
+      for (const c of clicks) {
+        const s = slotAt(c.x, c.y), cell = cellAt(c.x, c.y);
+        if (s >= 0) { f.sel = f.sel === s ? -1 : s; tone(660, 0.04); } else if (cell) { f.cur = cell; tryDrop(f); }
+      }
+      if (confirmKey()) tryDrop(f);
+      // the board resolves on its own clock: it never waits for the player
+      f.time -= dt; if (f.msgT > 0) f.msgT -= dt;
+      for (const w of [1, 2]) f.meter[w] = Math.min(tune.meter_max, f.meter[w] + tune.meter_trickle * f.rate[w] * dt);
+      f.acc += dt * tune.tick_rate * 2;
+      while (f.acc >= 1) {
+        f.acc -= 1; f.sub++; lifeStep(f, f.sub % 2 === 1);
+        if (f.sub % 2 === 0) { const d = 1 / tune.tick_rate; for (let i = 0; i < f.fort.length; i++) if (f.fort[i] && (f.fortT[i] -= d) <= 0) f.fort[i] = 0; }
+      }
+      aiUpdate(f, dt);
+      for (const s of f.sparks) s.t -= dt; f.sparks = f.sparks.filter(s => s.t > 0);
+      state.score = f.count[1];
+      if (f.time <= 0) {
+        f.time = 0; f.end = { win: f.count[1] > f.count[2], t: tune.end_banner_time }; f.sel = -1;
+        if (f.end.win) [523, 659, 784, 1047].forEach((q, i) => tone(q, 0.2, 'square', 0.25, i * 0.1)); else [330, 262, 196].forEach((q, i) => tone(q, 0.3, 'sawtooth', 0.25, i * 0.15));
+        events.push({ type: 'fightend', win: f.end.win, you: f.count[1], rival: f.count[2] });
+      }
+    },
+    draw: drawPlay,
+  },
+  pause: {
+    update() { if (pressed('KeyP') || pressed('Escape') || confirmKey()) scene = 'play'; },
+    draw() { drawPlay(); shade(); text('PAUSED', W / 2, 140, 6, COL.white); text('P TO RESUME', W / 2, 190, 2, COL.grey); },
+  },
+  reward: {
+    update(dt) {
+      state.t += dt; const r = state.reward, n = r.options.length; r.t += dt;
+      if (pressed('ArrowRight')) { r.sel = (r.sel + 1) % n; tone(660, 0.04); }
+      if (pressed('ArrowLeft')) { r.sel = (r.sel + n - 1) % n; tone(660, 0.04); }
+      const over = r.options.findIndex((_, i) => Math.abs(mouse.x - (W / 2 + (i - (n - 1) / 2) * 170)) < 75 && mouse.y > 80 && mouse.y < 270);
+      if (mouse.moved && over >= 0) r.sel = over;
+      mouse.moved = false;
+      if (r.t > 0.4 && (confirmKey() || (clicks.length && over >= 0))) {
+        state.run.arsenal.push(r.options[r.sel]); events.push({ type: 'reward', id: r.options[r.sel] });
+        tone(784, 0.12); tone(1047, 0.2, 'square', 0.25, 0.1); state.mapSel = 0; scene = 'map';
+      }
+    },
+    draw() {
+      clear(COL.bg); const r = state.reward, n = r.options.length;
+      text('VICTORY! PICK A NEW PATTERN', W / 2, 18, 3, COL.you); text('YOUR TOUGHNESS GREW TO ' + fmtT(state.run.tough), W / 2, 46, 2, COL.meter);
+      r.options.forEach((id, i) => {
+        const p = PATTERNS[id], x = Math.round(W / 2 + (i - (n - 1) / 2) * 170 - 75), y = 80 - (r.sel === i ? 4 : 0), sel = r.sel === i;
+        rect(x, y, 150, 190, sel ? '#2a3350' : COL.panel); frame(x, y, 150, 190, sel ? COL.meter : COL.dim); if (sel) frame(x + 1, y + 1, 148, 188, COL.meter);
+        drawPattern(id, x + 75, y + 58, p.size > 7 ? 7 : 9, p.fast && Math.floor(state.t * 12) % 2 ? COL.white : COL.you);
+        text(p.name, x + 75, y + 112, 3, COL.white); text('COST ' + cost(id), x + 75, y + 138, 2, COL.meter);
+        text('TOUGH ' + fmtT(ptough(id)) + ' + ' + fmtT(state.run.tough), x + 75, y + 152, 2, COL.grey); text(p.desc, x + 75, y + 168, 2, COL.you);
+      });
+      text('LEFT / RIGHT + ENTER, OR CLICK ONE', W / 2, 300, 2, COL.grey);
+    },
+  },
+  rest: {
+    update(dt) { state.t += dt; state.rest.t += dt; if (state.rest.t > 0.4 && (confirmKey() || clicks.length)) { state.mapSel = 0; scene = 'map'; } },
+    draw() {
+      clear(COL.bg); sprite(SPR.rest, W / 2 - 48, 60 + (Math.floor(state.t * 4) % 2), 8, PAL_REST);
+      text('YOU REST', W / 2, 180, 4, COL.fire); text('YOUR COLONY HARDENS: TOUGHNESS IS NOW ' + fmtT(state.run.tough), W / 2, 220, 2, COL.white);
+      text('ENTER OR CLICK TO GO ON', W / 2, 270, 2, COL.grey);
+    },
+  },
+  over: {
+    update(dt) { state.t += dt; if (pressed('KeyR') || confirmKey() || clicks.length) { reset(); scene = 'map'; } },
+    draw() {
+      drawPlay(); shade(); text(state.gained || 'GAME OVER', W / 2, 110, 4, COL.rival);
+      text('WON ' + state.run.wins + ' FIGHTS   PATTERNS ' + state.run.arsenal.length + '   TOUGHNESS ' + fmtT(state.run.tough), W / 2, 160, 2, COL.white);
+      text('R, ENTER OR CLICK: A NEW RUN ON A NEW MAP', W / 2, 200, 2, COL.meter);
+    },
+  },
+  results: {
+    update(dt) { state.t += dt; if (pressed('KeyR') || confirmKey() || clicks.length) { reset(); scene = 'map'; } },
+    draw() {
+      drawPlay(); shade(); text(state.gained || 'YOU WIN', W / 2, 100, 4, COL.you);
+      text('LAND HELD ' + state.score + '   PATTERNS ' + state.run.arsenal.length + '   TOUGHNESS ' + fmtT(state.run.tough), W / 2, 150, 2, COL.white);
+      text('THE WHOLE MAP IS YOURS', W / 2, 172, 2, COL.grey); text('ENTER OR CLICK: PLAY AGAIN ON A NEW MAP', W / 2, 210, 2, COL.meter);
+    },
+  },
+};
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear(); clicks.length = 0; rclicks = 0;
+}
+let last, acc = 0, ALPHA = 1;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP;
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); if (muted) text('MUTED', W - 4, H - 8, 1, COL.dim, 'right'); }
+function loop() { tick(); requestAnimationFrame(loop); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+if (!scenes[scene]) scene = 'title';
+if (scene === 'play') enterNode(state.run.map.rows[0][0]);
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(loop); setInterval(timer, 50); }
+</script>
+</body>
+</html>

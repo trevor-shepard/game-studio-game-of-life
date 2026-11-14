@@ -1,0 +1,27 @@
+L1	pass	evidence/play-late.png	dark board, teal colony and pink rival, dim land tints, bright frame on fortified land, 3x5 pixel font; double-rate flicker is in code (index.html:412) but no shot shows a fast cell
+L2	pass	evidence/map.png	branching map and a pick after each win; Life rules on the board (index.html:242)
+L3	pass	evidence/play.png	2D, static, board fills the window, arsenal bar along the bottom; the meter is a bar up the left edge, not along the bottom
+F1	pass	evidence/play-late.png	two colonies on one ticking board, land tinted where each has touched
+F2	pass	index.html:262	a birth goes to the side whose parents are tougher in total; +1 toughness a win (index.html:394)
+F3	pass	evidence/play.png	meter rose from 15 to 41 as land grew, a drop cost was paid; drops only on your own land (index.html:383)
+F4	pass	evidence/figures.png	4 starters and 8 rewards drawn, with Fortify, and Dart and Surge at double rate
+F5	pass	evidence/map.png	4 rows: three fights, two fights and a rest, two elites, a boss
+F6	pass	evidence/figures.png	turtle, sprawler, raider and the boss, each with its own kit and aim (index.html:201)
+F7	pass	index.html:621	three patterns offered, one must be taken; no shot of the screen
+F8	pass	index.html:432	a blinking outline and closing brackets for 1.5 s before the drop; no shot caught one
+S1	pass	evidence/play.png	arsenal bar of four patterns with costs
+S2	pass	evidence/play.png	meter bar fills with new land
+S3	pass	index.html:394	toughness rises a point a win and at a rest
+S4	pass	evidence/play-late.png	fortified land framed on the rival's side; double rate in code (index.html:258)
+S5	pass	evidence/map.png	the map
+S6	pass	index.html:647	a rest node gives +1 toughness and no pattern
+M1	pass	evidence/map.png	the map opens with the first fights lit; click or Enter
+M2	pass	evidence/play.png	your colony bottom-left, the rival's land top-right, ticking
+M3	pass	evidence/play.png	meter 15 at the start, 41 after the colony spread
+M4	pass	evidence/play.png	affordable slots light up, your land pulses when one is picked, the glider ghost shows its heading
+M5	not_assessed	index.html:262	the rule is built, but no run flew a glider into the rival's edge
+M6	not_assessed	index.html:214	taken land pays double meter in code; not seen in a run
+C1	pass	evidence/play-late.png	every first-row fight is the turtle at the slowest rate; it still reached 319 of 3040 spaces in 33 s
+C2	not_assessed	index.html:307	row three is two elites, one a raider, at +2 toughness; whether timing beats it needs a person's play
+C3	pass	index.html:655	a lost fight goes to the end screen, and a restart draws a new map
+C4	pass	index.html:307	+1 rival toughness a row, +1 yours a win
