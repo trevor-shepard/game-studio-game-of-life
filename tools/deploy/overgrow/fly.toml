@@ -1,0 +1,15 @@
+# Fly.io config for the Conway's Conquest one-shot (prototypes/overgrow). Deploy from the repo root:
+#   bash .claude/scripts/one-shot-share.sh prototypes/overgrow
+#   fly deploy "$PWD/prototypes/overgrow/dist" --config "$PWD/tools/deploy/overgrow/fly.toml" --dockerfile "$PWD/tools/deploy/overgrow/Dockerfile" --ha=false   (absolute paths: fly resolves relative ones against the dist folder)
+app = "conways-conquest"
+
+[http_service]
+  internal_port = 80
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
