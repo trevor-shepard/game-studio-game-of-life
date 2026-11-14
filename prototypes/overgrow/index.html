@@ -452,7 +452,8 @@ function drawLive(px, py, o, tough, fast, flick, boss) {
 function drawBoard(f) {
   const c = CS - 1, m = (c >> 1) - 1;
   rect(BX - 2, BY - 2, GW * CS + 3, GH * CS + 3, '#000');
-  const glow = f.sel >= 0 && !f.end && Math.floor(state.t * 4) % 2 === 0, flick = Math.floor(state.t * 12) % 2, boss = f.kind === 'boss';
+  const glow = f.sel >= 0 && !f.end, // your land, a steady shade brighter while a pattern is in hand
+    flick = Math.floor(state.t * 12) % 2, boss = f.kind === 'boss';
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
     const i = y * GW + x, px = BX + x * CS, py = BY + y * CS, t = f.terr[i];
     rect(px, py, c, c, t === 1 ? (glow ? COL.youGlow : COL.youDim) : t === 2 ? COL.rivalDim : COL.tile);

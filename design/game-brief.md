@@ -18,6 +18,7 @@ After play: ive noticed the rival can place in spaces i own, fix that. Also the 
 After play: and i think you can slow it down even more
 After play: slow it down even more. I dont like the name. Rename it Conways Conquest
 After play: also once you have enough mana for a shape, it should auto select the first one in the list. You should be able to re-order them between rounds
+After play: why do the non active squares flicker so much
 
 **Pitch:** A real-time roguelite where your arsenal is Game of Life patterns: drop them at the right moment to outgrow a rival colony, then climb a branching map adding a new pattern after every win.
 
