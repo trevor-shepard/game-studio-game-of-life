@@ -5,12 +5,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Overgrow</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   body { font-variant-numeric: tabular-nums; }
-  canvas { display: block; margin: 0 auto; cursor: crosshair; }
+  canvas { display: block; margin: 0 auto; cursor: crosshair; touch-action: none; }
 </style>
 </head>
 <body>
@@ -27,6 +27,11 @@ const PIXEL = true;
 const TITLE = 'Overgrow';
 const CONTROLS = ['MOUSE: PICK A PATTERN, CLICK YOUR LAND TO DROP IT',
   'KEYS: 1-7 PICK, ARROWS AIM, SPACE DROPS', 'R OR RIGHT CLICK: ROTATE    P: PAUSE    M: MUTE'];
+const TOUCH_CONTROLS = ['TAP A PATTERN, THEN PRESS AND DRAG ON YOUR LAND',
+  'LIFT YOUR FINGER TO DROP IT WHERE THE OUTLINE IS', 'TAP THE INFO BOX TO ROTATE    TAP THE CLOCK TO PAUSE'];
+let touchMode = matchMedia('(pointer: coarse)').matches || params.get('touch') === '1'; // a phone or tablet: flips on at the first touch too
+const blocked = () => touchMode && innerHeight > innerWidth; // a phone held upright: too small to play
+const GO = () => touchMode ? 'TAP' : 'ENTER OR CLICK';
 const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
 const CHEAP = params.get('render') === 'cheap';
 let seed, runs = 0;
@@ -43,14 +48,16 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 function fit() { // fills the window at any size, by whole numbers
   const k = Math.min(innerWidth / W, innerHeight / H);
-  const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
+  // a mouse screen scales by whole numbers; a touch screen fills itself, by whole device pixels where it can
+  const d = devicePixelRatio || 1, n = Math.floor(k * d);
+  const s = touchMode ? (n >= 2 ? n / d : k) : Math.max(1, Math.floor(k));
   canvas.width = W; canvas.height = H;
   canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
   canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
   canvas.style.imageRendering = 'pixelated';
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
 }
-addEventListener('resize', fit); fit();
+addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 200)); fit();
 const COL = {
   bg: '#090b11', tile: '#131722', you: '#3df2c0', youDim: '#12403f', youGlow: '#1c6a62', youMid: '#27a58f',
   rival: '#ff4f8b', rivalDim: '#451634', rivalMid: '#b03468', rivalDark: '#7a1f47',
@@ -95,7 +102,7 @@ function sprite(rows, x, y, sc, pal) {
 // ---- Input -------------------------------------------------------------------------------
 const down = new Set(), hit = new Set();
 const pressed = code => hit.has(code); // true for one step after the key goes down
-const mouse = { x: -1, y: -1, moved: false }, clicks = []; let rclicks = 0;
+const mouse = { x: -1, y: -1, moved: false }, clicks = [], ups = []; let rclicks = 0;
 function toLogical(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
 addEventListener('keydown', e => {
   startAudio();
@@ -105,9 +112,12 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => down.delete(e.code));
 addEventListener('pointermove', e => { const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; mouse.moved = true; });
 addEventListener('pointerdown', e => {
-  startAudio(); const p = toLogical(e); mouse.x = p.x; mouse.y = p.y; mouse.moved = true;
+  if (e.pointerType === 'touch' && !touchMode) { touchMode = true; fit(); }
+  startAudio(); const p = toLogical(e); p.touch = e.pointerType === 'touch'; mouse.x = p.x; mouse.y = p.y; mouse.moved = true;
   if (e.button === 2) rclicks++; else if (e.button === 0) clicks.push(p);
 });
+addEventListener('pointerup', e => ups.push(toLogical(e)));
+addEventListener('pointercancel', () => ups.push({ cancel: true }));
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('blur', () => down.clear());
 const confirmKey = () => pressed('Enter') || pressed('Space') || pressed('NumpadEnter');
@@ -381,7 +391,7 @@ function slotAt(x, y) {
 }
 function say(f, m) { f.msg = m; f.msgT = 1.4; tone(110, 0.1, 'square', 0.2); }
 function tryDrop(f) {
-  if (f.sel < 0) return say(f, 'PICK A PATTERN FIRST: CLICK ONE OR PRESS 1-' + state.run.arsenal.length);
+  if (f.sel < 0) return say(f, touchMode ? 'PICK A PATTERN FIRST: TAP ONE BELOW' : 'PICK A PATTERN FIRST: CLICK ONE OR PRESS 1-' + state.run.arsenal.length);
   const id = state.run.arsenal[f.sel];
   if (f.meter[1] < cost(id)) return say(f, 'NOT ENOUGH METER YET: SPREAD TO FILL IT');
   if (f.terr[f.cur.y * GW + f.cur.x] !== 1) return say(f, 'DROP IT ON LAND YOU HAVE TOUCHED (THE GLOWING SPACES)');
@@ -435,13 +445,13 @@ function drawBoard(f) {
     const cx = BX + tl.x * CS + 3, cy = BY + tl.y * CS + 3, r = Math.round(10 + 26 * tl.t / tl.t0);
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { rect(cx + sx * r - 2, cy + sy * r, 5, 1, c); rect(cx + sx * r, cy + sy * r - 2, 1, 5, c); }
   }
-  if (f.sel >= 0 && !f.end) { // the ghost of the pattern in hand
+  if (f.sel >= 0 && !f.end && (!touchMode || (f.aim && !f.aimOff))) { // the ghost of the pattern in hand
     const id = state.run.arsenal[f.sel], p = PATTERNS[id];
     const ok = f.terr[f.cur.y * GW + f.cur.x] === 1 && f.meter[1] >= cost(id), c = ok ? COL.white : COL.red;
     for (const [dx, dy] of p.rots[f.rot]) if (inb(f.cur.x + dx, f.cur.y + dy)) { const px = BX + (f.cur.x + dx) * CS, py = BY + (f.cur.y + dy) * CS; frame(px - 1, py - 1, 8, 8, c); rect(px + 2, py + 2, 2, 2, c); }
     const d = p.dirs[f.rot];
     if (d) for (let k = 3; k <= 5; k++) rect(BX + (f.cur.x + d[0] * k) * CS + 2, BY + (f.cur.y + d[1] * k) * CS + 2, 2, 2, COL.meter);
-  } else if (!f.end) { const px = BX + f.cur.x * CS, py = BY + f.cur.y * CS; frame(px - 1, py - 1, 8, 8, COL.grey); }
+  } else if (!f.end && !touchMode) { const px = BX + f.cur.x * CS, py = BY + f.cur.y * CS; frame(px - 1, py - 1, 8, 8, COL.grey); }
 }
 function drawMeter(x, f, w, pal, spr, costs) {
   sprite(spr, x - 12, 26, 2, pal); text('T' + fmtT(f.bonus[w]), x, 54, 2, COL.white);
@@ -452,11 +462,12 @@ function drawMeter(x, f, w, pal, spr, costs) {
   text(Math.floor(f.meter[w]), x, 280, 2, COL.meter);
 }
 function hintFor(f) {
+  if (f.aim) return f.aimOff ? ['LIFT NOW TO CANCEL', COL.red] : ['DRAG TO AIM, LIFT TO DROP. DRAG BELOW THE BOARD TO CANCEL.', COL.white];
   if (f.msgT > 0) return [f.msg, COL.red];
   const ars = state.run.arsenal, can = ars.some(id => f.meter[1] >= cost(id));
   if (!state.firstDrop) {
-    if (f.sel >= 0) return can ? ['NOW CLICK YOUR GLOWING LAND TO DROP IT. R ROTATES. AIM AT THE RIVAL!', COL.white] : ['SPREADING FILLS THE METER. WAIT FOR IT...', COL.grey];
-    return can ? ['A PATTERN IS READY: CLICK IT BELOW, OR PRESS 1-' + ars.length, COL.meter] : ['YOUR COLONY SPREADS. EVERY NEW SPACE IT TOUCHES FILLS THE METER.', COL.grey];
+    if (f.sel >= 0) return can ? [touchMode ? 'PRESS AND DRAG ON YOUR GLOWING LAND, LIFT TO DROP. AIM AT THE RIVAL!' : 'NOW CLICK YOUR GLOWING LAND TO DROP IT. R ROTATES. AIM AT THE RIVAL!', COL.white] : ['SPREADING FILLS THE METER. WAIT FOR IT...', COL.grey];
+    return can ? [touchMode ? 'A PATTERN IS READY: TAP IT BELOW' : 'A PATTERN IS READY: CLICK IT BELOW, OR PRESS 1-' + ars.length, COL.meter] : ['YOUR COLONY SPREADS. EVERY NEW SPACE IT TOUCHES FILLS THE METER.', COL.grey];
   }
   if (f.ai.tele) return ['RIVAL DROP INCOMING: ' + PATTERNS[f.ai.tele.id].name, COL.rival];
   return ['HOLD MORE LAND THAN THE RIVAL WHEN THE CLOCK HITS 0:00', COL.grey];
@@ -481,14 +492,14 @@ function drawPlay() {
     rect(x, y, SLOT_W, SLOT_H, sel ? '#2a3350' : COL.panel); frame(x, y, SLOT_W, SLOT_H, sel ? COL.meter : can ? COL.you : COL.dim);
     if (sel) frame(x + 1, y + 1, SLOT_W - 2, SLOT_H - 2, COL.meter);
     text(i + 1, x + 4, y + 3, 2, can ? COL.white : COL.dim, 'left'); text(cost(id), x + SLOT_W - 4, y + 3, 2, can ? COL.meter : COL.dim, 'right');
-    drawPattern(id, x + SLOT_W / 2, y + 26, PATTERNS[id].size > 7 ? 2 : 3, can ? (PATTERNS[id].fast && Math.floor(state.t * 12) % 2 ? COL.white : COL.you) : COL.dim);
+    drawPattern(id, x + SLOT_W / 2, y + 26, PATTERNS[id].size > 7 ? 2 : 3, can ? (PATTERNS[id].fast && Math.floor(state.t * 12) % 2 ? COL.white : COL.you) : COL.dim, sel ? f.rot : 0);
     text(PATTERNS[id].name, x + SLOT_W / 2, y + 40, 2, can ? COL.white : COL.dim);
   });
   const show = hov >= 0 ? hov : f.sel, ix = 484;
   if (show >= 0) {
     const id = run.arsenal[show], p = PATTERNS[id];
     text(p.name, ix, 308, 2, COL.white, 'left'); text('COST ' + cost(id) + ' TGH ' + fmtT(ptough(id) + run.tough), ix, 321, 2, COL.meter, 'left');
-    text(p.desc, ix, 334, 2, COL.you, 'left'); text('R: ROTATE', ix, 347, 2, COL.grey, 'left');
+    text(p.desc, ix, 334, 2, COL.you, 'left'); text(touchMode ? 'TAP: ROTATE' : 'R: ROTATE', ix, 347, 2, touchMode ? COL.meter : COL.grey, 'left');
   } else {
     text('TOUGHNESS ' + fmtT(run.tough), ix, 308, 2, COL.white, 'left'); text('TOUGHER SIDE', ix, 321, 2, COL.grey, 'left');
     text('WINS CONTESTED', ix, 334, 2, COL.grey, 'left'); text('SPACES', ix, 347, 2, COL.grey, 'left');
@@ -498,7 +509,7 @@ function drawPlay() {
     text(f.end.win ? 'YOU HOLD MORE LAND!' : 'THE RIVAL HOLDS MORE', W / 2, 122, 3, f.end.win ? COL.you : COL.rival);
     text('YOU ' + f.count[1] + '   -   ' + f.count[2] + ' ' + kind.name, W / 2, 152, 2, COL.white);
     text(f.end.win ? 'TOUGHNESS +' + fmtT(tune.tough_per_win) : 'THE RUN ENDS HERE', W / 2, 170, 2, COL.meter);
-    text('ENTER OR CLICK', W / 2, 188, 2, COL.grey);
+    text(GO(), W / 2, 188, 2, COL.grey);
   }
 }
 function dotted(x0, y0, x1, y1, c) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / 4 | 0; for (let k = 0; k <= n; k++) rect(Math.round(x0 + (x1 - x0) * k / n), Math.round(y0 + (y1 - y0) * k / n), 2, 2, c); }
@@ -522,9 +533,9 @@ const scenes = {
       clear(COL.bg);
       for (let i = 0; i < 9; i++) drawPattern(i % 2 ? 'glider' : 'sprout', 60 + i * 66, 40 + (i * 37) % 30, 5, i % 2 ? COL.youDim : COL.rivalDim, i % 4);
       text(TITLE, W / 2, 84, 10, COL.you); text('OUTGROW THE RIVAL COLONY', W / 2, 150, 3, COL.rival);
-      CONTROLS.forEach((c, i) => text(c, W / 2, 200 + i * 20, 2, COL.white));
+      (touchMode ? TOUCH_CONTROLS : CONTROLS).forEach((c, i) => text(c, W / 2, 200 + i * 20, 2, COL.white));
       text('MORE LAND THAN THE RIVAL WHEN THE CLOCK RUNS OUT WINS THE FIGHT', W / 2, 272, 2, COL.grey);
-      if (Math.floor(state.t * 2) % 2 === 0) text('ENTER OR CLICK TO START', W / 2, 316, 3, COL.meter);
+      if (Math.floor(state.t * 2) % 2 === 0) text(GO() + ' TO START', W / 2, 316, 3, COL.meter);
     },
   },
   map: {
@@ -533,10 +544,10 @@ const scenes = {
       if (pressed('ArrowRight')) { state.mapSel = (state.mapSel + 1) % av.length; tone(660, 0.04); }
       if (pressed('ArrowLeft')) { state.mapSel = (state.mapSel + av.length - 1) % av.length; tone(660, 0.04); }
       state.mapSel = Math.min(state.mapSel, av.length - 1);
-      const over = av.findIndex(n => Math.abs(mouse.x - n.x) < 22 && Math.abs(mouse.y - n.y) < 22);
+      const over = av.findIndex(n => Math.abs(mouse.x - n.x) < 26 && Math.abs(mouse.y - n.y) < 30), was = state.mapSel;
       if (mouse.moved && over >= 0) state.mapSel = over;
       mouse.moved = false;
-      if (confirmKey() || (clicks.length && over >= 0)) { const n = av[state.mapSel]; state.mapSel = 0; enterNode(n); }
+      if (confirmKey() || (clicks.length && over >= 0 && (!clicks[0].touch || was === over))) { const n = av[state.mapSel]; state.mapSel = 0; enterNode(n); }
     },
     draw() {
       clear(COL.bg); const run = state.run, rows = run.map.rows, av = avail(), sel = av[state.mapSel];
@@ -568,7 +579,7 @@ const scenes = {
           text(sel.type === 'boss' ? 'BEAT IT TO WIN THE RUN' : 'WIN: A NEW PATTERN', px, y + 60, 2, COL.grey, 'left');
         }
       }
-      text('ARROWS + ENTER,', px, 300, 2, COL.grey, 'left'); text('OR CLICK A LIT NODE', px, 314, 2, COL.grey, 'left');
+      text(touchMode ? 'TAP A LIT NODE,' : 'ARROWS + ENTER,', px, 300, 2, COL.grey, 'left'); text(touchMode ? 'TAP IT AGAIN TO GO' : 'OR CLICK A LIT NODE', px, 314, 2, COL.grey, 'left');
     },
   },
   play: {
@@ -589,11 +600,21 @@ const scenes = {
       if (any.some(pressed)) { mx = (pressed('ArrowRight') ? 1 : 0) - (pressed('ArrowLeft') ? 1 : 0); my = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0); f.curT = 0.2; }
       else if (any.some(c => down.has(c))) { f.curT -= dt; if (f.curT <= 0) { f.curT = tune.cursor_repeat; mx = (down.has('ArrowRight') ? 1 : 0) - (down.has('ArrowLeft') ? 1 : 0); my = (down.has('ArrowDown') ? 1 : 0) - (down.has('ArrowUp') ? 1 : 0); } }
       f.cur.x = Math.max(0, Math.min(GW - 1, f.cur.x + mx)); f.cur.y = Math.max(0, Math.min(GH - 1, f.cur.y + my));
-      if (mouse.moved) { const c = cellAt(mouse.x, mouse.y); if (c) f.cur = c; mouse.moved = false; }
+      const lifted = (x, y) => ({ x: Math.max(0, Math.min(GW - 1, Math.floor((x - BX) / CS))), y: Math.max(0, Math.min(GH - 1, Math.floor((y - BY) / CS) - tune.touch_lift)) });
+      if (mouse.moved) {
+        if (f.aim) { f.aimOff = mouse.y > BY + GH * CS + 8; f.cur = lifted(mouse.x, mouse.y); }
+        else if (!touchMode) { const c = cellAt(mouse.x, mouse.y); if (c) f.cur = c; }
+        mouse.moved = false;
+      }
       for (const c of clicks) {
         const s = slotAt(c.x, c.y), cell = cellAt(c.x, c.y);
-        if (s >= 0) { f.sel = f.sel === s ? -1 : s; tone(660, 0.04); } else if (cell) { f.cur = cell; tryDrop(f); }
+        if (s >= 0) { f.sel = f.sel === s ? -1 : s; tone(660, 0.04); }
+        else if (c.y < BY - 2) { scene = 'pause'; f.aim = false; return; }                               // the clock and the top bar: pause
+        else if (c.x >= 480 && c.y >= SLOT_Y - 2) { f.rot = (f.rot + 1) % 4; tone(500, 0.03); }          // the info box: rotate
+        else if (cell && c.touch) { if (f.sel < 0) tryDrop(f); else { f.aim = true; f.aimOff = false; f.cur = lifted(c.x, c.y); } }
+        else if (cell) { f.cur = cell; tryDrop(f); }
       }
+      if (ups.length && f.aim) { f.aim = false; if (!f.aimOff && !ups.some(u => u.cancel)) tryDrop(f); }
       if (confirmKey()) tryDrop(f);
       // the board resolves on its own clock: it never waits for the player
       f.time -= dt; if (f.msgT > 0) f.msgT -= dt;
@@ -615,8 +636,8 @@ const scenes = {
     draw: drawPlay,
   },
   pause: {
-    update() { if (pressed('KeyP') || pressed('Escape') || confirmKey()) scene = 'play'; },
-    draw() { drawPlay(); shade(); text('PAUSED', W / 2, 140, 6, COL.white); text('P TO RESUME', W / 2, 190, 2, COL.grey); },
+    update() { if (pressed('KeyP') || pressed('Escape') || confirmKey() || clicks.length) scene = 'play'; },
+    draw() { drawPlay(); shade(); text('PAUSED', W / 2, 140, 6, COL.white); text(touchMode ? 'TAP TO RESUME' : 'P TO RESUME', W / 2, 190, 2, COL.grey); },
   },
   reward: {
     update(dt) {
@@ -624,9 +645,10 @@ const scenes = {
       if (pressed('ArrowRight')) { r.sel = (r.sel + 1) % n; tone(660, 0.04); }
       if (pressed('ArrowLeft')) { r.sel = (r.sel + n - 1) % n; tone(660, 0.04); }
       const over = r.options.findIndex((_, i) => Math.abs(mouse.x - (W / 2 + (i - (n - 1) / 2) * 170)) < 75 && mouse.y > 80 && mouse.y < 270);
+      const was = r.sel;
       if (mouse.moved && over >= 0) r.sel = over;
       mouse.moved = false;
-      if (r.t > 0.4 && (confirmKey() || (clicks.length && over >= 0))) {
+      if (r.t > 0.4 && (confirmKey() || (clicks.length && over >= 0 && (!clicks[0].touch || was === over)))) {
         state.run.arsenal.push(r.options[r.sel]); events.push({ type: 'reward', id: r.options[r.sel] });
         tone(784, 0.12); tone(1047, 0.2, 'square', 0.25, 0.1); state.mapSel = 0; scene = 'map';
       }
@@ -641,7 +663,7 @@ const scenes = {
         text(p.name, x + 75, y + 112, 3, COL.white); text('COST ' + cost(id), x + 75, y + 138, 2, COL.meter);
         text('TOUGH ' + fmtT(ptough(id)) + ' + ' + fmtT(state.run.tough), x + 75, y + 152, 2, COL.grey); text(p.desc, x + 75, y + 168, 2, COL.you);
       });
-      text('LEFT / RIGHT + ENTER, OR CLICK ONE', W / 2, 300, 2, COL.grey);
+      text(touchMode ? 'TAP ONE, THEN TAP IT AGAIN TO TAKE IT' : 'LEFT / RIGHT + ENTER, OR CLICK ONE', W / 2, 300, 2, COL.grey);
     },
   },
   rest: {
@@ -649,7 +671,7 @@ const scenes = {
     draw() {
       clear(COL.bg); sprite(SPR.rest, W / 2 - 48, 60 + (Math.floor(state.t * 4) % 2), 8, PAL_REST);
       text('YOU REST', W / 2, 180, 4, COL.fire); text('YOUR COLONY HARDENS: TOUGHNESS IS NOW ' + fmtT(state.run.tough), W / 2, 220, 2, COL.white);
-      text('ENTER OR CLICK TO GO ON', W / 2, 270, 2, COL.grey);
+      text(GO() + ' TO GO ON', W / 2, 270, 2, COL.grey);
     },
   },
   over: {
@@ -657,7 +679,7 @@ const scenes = {
     draw() {
       drawPlay(); shade(); text(state.gained || 'GAME OVER', W / 2, 110, 4, COL.rival);
       text('WON ' + state.run.wins + ' FIGHTS   PATTERNS ' + state.run.arsenal.length + '   TOUGHNESS ' + fmtT(state.run.tough), W / 2, 160, 2, COL.white);
-      text('R, ENTER OR CLICK: A NEW RUN ON A NEW MAP', W / 2, 200, 2, COL.meter);
+      text((touchMode ? 'TAP' : 'R, ENTER OR CLICK') + ': A NEW RUN ON A NEW MAP', W / 2, 200, 2, COL.meter);
     },
   },
   results: {
@@ -665,7 +687,7 @@ const scenes = {
     draw() {
       drawPlay(); shade(); text(state.gained || 'YOU WIN', W / 2, 100, 4, COL.you);
       text('LAND HELD ' + state.score + '   PATTERNS ' + state.run.arsenal.length + '   TOUGHNESS ' + fmtT(state.run.tough), W / 2, 150, 2, COL.white);
-      text('THE WHOLE MAP IS YOURS', W / 2, 172, 2, COL.grey); text('ENTER OR CLICK: PLAY AGAIN ON A NEW MAP', W / 2, 210, 2, COL.meter);
+      text('THE WHOLE MAP IS YOURS', W / 2, 172, 2, COL.grey); text(GO() + ': PLAY AGAIN ON A NEW MAP', W / 2, 210, 2, COL.meter);
     },
   },
 };
@@ -673,7 +695,8 @@ const scenes = {
 // ---- Loop: fixed step, frame time clamped ---------------------------------------------
 function step() {
   if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
-  scenes[scene].update(STEP); hit.clear(); clicks.length = 0; rclicks = 0;
+  if (!blocked()) scenes[scene].update(STEP); // a phone held upright waits
+  hit.clear(); clicks.length = 0; ups.length = 0; rclicks = 0;
 }
 let last, acc = 0, ALPHA = 1;
 function tick() {
@@ -683,7 +706,10 @@ function tick() {
   ALPHA = acc / STEP;
   drawFrame();
 }
-function drawFrame() { scenes[scene].draw(); if (muted) text('MUTED', W - 4, H - 8, 1, COL.dim, 'right'); }
+function drawFrame() {
+  if (blocked()) { clear(COL.bg); drawPattern('glider', W / 2, 60, 12, COL.you, 3); ['TURN YOUR', 'PHONE', 'SIDEWAYS'].forEach((l, i) => text(l, W / 2, 120 + i * 60, 9, i === 1 ? COL.you : COL.white)); return; }
+  scenes[scene].draw(); if (muted) text('MUTED', W - 4, H - 8, 1, COL.dim, 'right');
+}
 function loop() { tick(); requestAnimationFrame(loop); }
 function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
 

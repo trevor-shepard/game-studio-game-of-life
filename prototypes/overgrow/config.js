@@ -44,6 +44,7 @@ window.CONFIG = {
 
   // ---- The run ----
   reward_choices: { value: 3, min: 2, max: 3, step: 1 },      // patterns offered after a win
+  touch_lift: { value: 4, min: 0, max: 10, step: 1 },          // cells the outline sits above a finger while it aims
   cursor_repeat: { value: 0.07, min: 0.02, max: 0.3, step: 0.01 }, // seconds between cursor moves with an arrow held
 
   // ---- Patterns: meter cost and base toughness ----

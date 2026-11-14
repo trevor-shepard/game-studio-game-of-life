@@ -12,11 +12,13 @@ A rouge lite game, where each level try and take over more space than your oppon
 7. Length: I would want a run to be eventaully like 10 rounds
 8. Slice
 
+After play: This needs to be playable on mobile, did you account for that?
+
 **Pitch:** A real-time roguelite where your arsenal is Game of Life patterns: drop them at the right moment to outgrow a rival colony, then climb a branching map adding a new pattern after every win.
 
 **Genre:** roguelike deckbuilder on a living cellular-automaton board
 
-**Controls:** mouse. Click a pattern in your arsenal bar (or keys 1-6), R rotates it, click a space you've touched to drop it. Space speeds up the map and reward screens. *(guessed)*
+**Controls:** mouse. Click a pattern in your arsenal bar (or keys 1-6), R rotates it, click a space you've touched to drop it. Space or Enter confirms. On a phone, held sideways: tap a pattern, press and drag on your land to aim, lift to drop; tap the info box to rotate, tap the clock to pause. *(guessed)*
 
 **Question:** is timing pattern drops on a live, ticking Life board fun for a whole run? *(guessed)*
 
@@ -53,6 +55,7 @@ The first fight is against a slow rival that barely expands. Real trouble comes 
 - [x] A branching map of 4 rows: fights, an elite, a rest, and a boss
 - [x] 3 rival kinds plus the boss, each playing differently (turtle, raider, sprawler) *(guessed)*
 - [x] Pick one of three patterns after each win, always taking one
+- [x] Playable on a phone held sideways, by touch alone
 - [x] The rival shows a marker where its next pattern will land, a beat before it does *(guessed)*
 
 ## Your systems
